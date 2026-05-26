@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gradient Descent — Dự Đoán Điểm Cuối Kỳ</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:      #07090f;
+    --s1:      #0d1117;
+    --s2:      #161b27;
+    --s3:      #1c2333;
+    --border:  #21293d;
+    --accent:  #4ade80;
+    --blue:    #38bdf8;
+    --orange:  #fb923c;
+    --purple:  #a78bfa;
+    --red:     #f87171;
+    --text:    #e2e8f0;
+    --muted:   #4b5675;
+    --dim:     #8892a4;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Outfit', sans-serif;
+    min-height: 100vh;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg,
+      transparent, transparent 2px,
+      rgba(0,0,0,0.15) 2px, rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+    opacity: 0.3;
+  }
+
+  /* ── Layout ── */
+  .app { display: flex; min-height: 100vh; }
+
+  .sidebar {
+    width: 260px;
+    flex-shrink: 0;
+    background: var(--s1);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  .sidebar-logo {
+    padding: 24px 20px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo-badge {
+    font-size: 10px;
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .logo-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.3;
+  }
+
+  .nav { padding: 12px 10px; flex: 1; }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--dim);
+    transition: all 0.15s;
+    margin-bottom: 2px;
+  }
+
+  .nav-item:hover { background: var(--s2); color: var(--text); }
+  .nav-item.active { background: rgba(74,222,128,0.1); color: var(--accent); border: 1px solid rgba(74,222,128,0.2); }
+  .nav-item .icon { font-size: 16px; }
+
+  .sidebar-footer {
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .main { flex: 1; overflow: auto; }
+
+  .topbar {
+    background: var(--s1);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  .topbar-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .status-dot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.green { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: pulse 2s infinite; }
+  .dot.orange { background: var(--orange); box-shadow: 0 0 6px var(--orange); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+
+  .content { padding: 24px 28px; }
+
+  /* ── Panels ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--s1);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px;
+    margin-bottom: 20px;
+  }
+
+  .card-hd {
+    font-size: 11px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-hd::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── Upload zone ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--s2);
+    position: relative;
+  }
+
+  .upload-zone:hover,
+  .upload-zone.drag {
+    border-color: var(--accent);
+    background: rgba(74,222,128,0.05);
+  }
+
+  .upload-zone input[type=file] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .upload-icon { font-size: 36px; margin-bottom: 10px; }
+  .upload-text { font-size: 14px; color: var(--dim); }
+  .upload-text strong { color: var(--accent); }
+  .upload-name { margin-top: 10px; font-size: 13px; color: var(--blue); font-family: 'JetBrains Mono', monospace; }
+
+  /* ── Form controls ── */
+  .form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+
+  .form-group label {
+    display: block;
+    font-size: 11px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+  }
+
+  .form-control {
+    width: 100%;
+    background: var(--s2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .form-control:focus { border-color: var(--accent); }
+
+  /* ── Buttons ── */
+  .btn {
+    padding: 11px 24px;
+    border-radius: 8px;
+    border: none;
+    font-family: 'Outfit', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+  }
+  .btn-primary:hover {
+    background: #22c55e;
+    box-shadow: 0 0 20px rgba(74,222,128,0.3);
+  }
+
+  .btn-secondary {
+    background: var(--s3);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover { background: var(--s2); }
+
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── Progress bar ── */
+  .progress-wrap { margin: 16px 0; }
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .progress-bar {
+    height: 6px;
+    background: var(--s3);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), #22c55e);
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.3s;
+  }
+
+  /* ── Terminal / log ── */
+  .terminal {
+    background: #050810;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.8;
+    max-height: 220px;
+    overflow-y: auto;
+    color: #8892a4;
+  }
+
+  .terminal .t-green { color: var(--accent); }
+  .terminal .t-blue  { color: var(--blue); }
+  .terminal .t-orange { color: var(--orange); }
+  .terminal .t-white { color: #fff; }
+  .terminal .t-dim   { color: var(--muted); }
+
+  /* ── Result boxes ── */
+  .result-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .result-box {
+    background: var(--s2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+    transition: border-color 0.3s;
+  }
+
+  .result-box.highlight { border-color: var(--accent); }
+
+  .rb-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .rb-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .rb-value.blue   { color: var(--blue); }
+  .rb-value.orange { color: var(--orange); }
+  .rb-value.purple { color: var(--purple); }
+
+  /* ── Predict section ── */
+  .predict-input-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .predict-result {
+    display: none;
+    background: linear-gradient(135deg, rgba(74,222,128,0.08), rgba(56,189,248,0.08));
+    border: 1px solid rgba(74,222,128,0.3);
+    border-radius: 14px;
+    padding: 24px;
+    text-align: center;
+    animation: slideUp 0.3s ease;
+  }
+
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .predict-result.show { display: block; }
+
+  .pr-score {
+    font-size: 64px;
+    font-weight: 800;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent);
+    line-height: 1;
+    margin: 8px 0;
+  }
+
+  .pr-formula {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .grade-badge {
+    display: inline-block;
+    padding: 4px 16px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    margin: 8px 0;
+  }
+
+  /* ── Chart ── */
+  .chart-wrap { height: 340px; position: relative; }
+  .chart-sm   { height: 260px; position: relative; }
+
+  /* ── Table ── */
+  .tbl-wrap { overflow-x: auto; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+  th {
+    background: var(--s2);
+    color: var(--blue);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    padding: 10px 14px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+  }
+
+  td {
+    padding: 9px 14px;
+    text-align: center;
+    border-bottom: 1px solid rgba(33,41,61,0.5);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--dim);
+  }
+
+  tr:hover td { background: rgba(74,222,128,0.03); }
+
+  /* ── Math box ── */
+  .math-box {
+    background: var(--s2);
+    border: 1px solid rgba(74,222,128,0.15);
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin: 12px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: #fff;
+    line-height: 2.2;
+  }
+
+  .math-box .eq { color: var(--accent); font-size: 16px; }
+  .math-box .sm { color: var(--muted); font-size: 12px; margin-left: 8px; }
+
+  /* ── Spinner ── */
+  .spinner {
+    display: none;
+    width: 18px; height: 18px;
+    border: 2px solid rgba(0,0,0,0.2);
+    border-top-color: #000;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  .spinner.show { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Responsive ── */
+  @media (max-width: 700px) {
+    .sidebar { display: none; }
+    .content { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── SIDEBAR ── -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-badge">ML · Regression</div>
+      <div class="logo-title">Gradient Descent<br>Linear Regression</div>
+    </div>
+    <nav class="nav">
+      <div class="nav-item active" onclick="switchPanel('train')">
+        <span class="icon">⚙️</span> Huấn Luyện
+      </div>
+      <div class="nav-item" onclick="switchPanel('result')">
+        <span class="icon">📊</span> Kết Quả & Đồ Thị
+      </div>
+      <div class="nav-item" onclick="switchPanel('predict')">
+        <span class="icon">🎯</span> Dự Đoán
+      </div>
+      <div class="nav-item" onclick="switchPanel('theory')">
+        <span class="icon">📐</span> Lý Thuyết
+      </div>
+      <div class="nav-item" onclick="switchPanel('dataset')">
+        <span class="icon">🗃️</span> Dataset
+      </div>
+    </nav>
+    <div class="sidebar-footer">
+      API: <span id="apiStatus" style="color:var(--orange)">connecting…</span>
+    </div>
+  </aside>
+
+  <!-- ── MAIN ── -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar-title" id="topbarTitle">⚙️ Huấn Luyện Mô Hình</div>
+      <div class="status-dot">
+        <div class="dot" id="statusDot"></div>
+        <span id="statusText">Chưa huấn luyện</span>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- ══════════ TRAIN PANEL ══════════ -->
+      <div class="panel active" id="panel-train">
+
+        <div class="card">
+          <div class="card-hd">Upload Dataset</div>
+          <div class="upload-zone" id="dropZone">
+            <input type="file" id="fileInput" accept=".xlsx">
+            <div class="upload-icon">📂</div>
+            <div class="upload-text"><strong>Kéo thả</strong> hoặc click để chọn file .xlsx</div>
+            <div class="upload-text" style="font-size:12px;margin-top:4px">Cột: <code style="color:var(--blue)">midterm</code> (X) và <code style="color:var(--blue)">final</code> (Y)</div>
+            <div class="upload-name" id="fileName"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">Hyperparameters</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Learning Rate (α)</label>
+              <input type="number" class="form-control" id="lrInput" value="0.01" step="0.001" min="0.0001" max="1">
+            </div>
+            <div class="form-group">
+              <label>Số Epochs</label>
+              <input type="number" class="form-control" id="epochsInput" value="1000" step="100" min="100" max="10000">
+            </div>
+            <div class="form-group">
+              <label>W khởi tạo</label>
+              <input class="form-control" value="0.000000" readonly style="color:var(--muted)">
+            </div>
+            <div class="form-group">
+              <label>B khởi tạo</label>
+              <input class="form-control" value="0.000000" readonly style="color:var(--muted)">
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+            <button class="btn btn-primary" id="trainBtn" onclick="trainModel()">
+              <div class="spinner" id="trainSpinner"></div>
+              ▶ Bắt Đầu Training
+            </button>
+            <button class="btn btn-secondary" onclick="useDefault()">📂 Dùng TRAIN2.xlsx mặc định</button>
+          </div>
+        </div>
+
+        <div class="card" id="logCard" style="display:none">
+          <div class="card-hd">Training Log</div>
+          <div class="progress-wrap">
+            <div class="progress-label">
+              <span>Progress</span>
+              <span id="progressPct">0%</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          </div>
+          <div class="terminal" id="terminal"></div>
+        </div>
+
+      </div>
+
+      <!-- ══════════ RESULT PANEL ══════════ -->
+      <div class="panel" id="panel-result">
+        <div class="result-grid" id="resultGrid">
+          <div class="result-box"><div class="rb-label">w (weight)</div><div class="rb-value" id="rW">—</div></div>
+          <div class="result-box"><div class="rb-label">b (bias)</div><div class="rb-value blue" id="rB">—</div></div>
+          <div class="result-box"><div class="rb-label">Final Loss</div><div class="rb-value orange" id="rLoss">—</div></div>
+          <div class="result-box"><div class="rb-label">Epochs</div><div class="rb-value purple" id="rEpochs">—</div></div>
+          <div class="result-box"><div class="rb-label">Samples (n)</div><div class="rb-value" id="rN" style="color:var(--dim)">—</div></div>
+          <div class="result-box"><div class="rb-label">Learning Rate</div><div class="rb-value" id="rLR" style="color:var(--dim)">—</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">Phương Trình Hồi Quy</div>
+          <div class="math-box" id="finalEq" style="text-align:center">
+            <span style="color:var(--muted)">Chưa có dữ liệu — hãy train trước</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">Đồ Thị Hồi Quy Tuyến Tính</div>
+          <div class="chart-wrap"><canvas id="regressionChart"></canvas></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex-wrap:wrap">
+          <div class="card">
+            <div class="card-hd">Loss theo Epochs</div>
+            <div class="chart-sm"><canvas id="lossChart"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-hd">w và b theo Epochs</div>
+            <div class="chart-sm"><canvas id="wbChart"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══════════ PREDICT PANEL ══════════ -->
+      <div class="panel" id="panel-predict">
+        <div class="card">
+          <div class="card-hd">Nhập Điểm Giữa Kỳ</div>
+          <div id="noModel" style="color:var(--orange);font-size:14px;padding:8px 0;display:none">
+            ⚠️ Chưa có mô hình. Hãy train trước ở tab Huấn Luyện.
+          </div>
+          <div class="predict-input-row">
+            <div class="form-group" style="flex:1;min-width:200px">
+              <label>Điểm Giữa Kỳ (0.0 – 10.0)</label>
+              <input type="number" class="form-control" id="predInput"
+                     min="0" max="10" step="0.1" placeholder="VD: 6.5"
+                     oninput="doPredictLocal()">
+            </div>
+            <button class="btn btn-primary" onclick="doPredictAPI()">🎯 Dự Đoán (API)</button>
+          </div>
+          <div class="predict-result" id="predictResult">
+            <div style="font-size:13px;color:var(--muted);font-family:'JetBrains Mono',monospace">Điểm Cuối Kỳ Dự Đoán</div>
+            <div class="pr-score" id="prScore">—</div>
+            <div class="grade-badge" id="prGrade"></div>
+            <div class="pr-formula" id="prFormula"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">Bảng Tra Nhanh</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>Điểm GK</th><th>Điểm CK dự đoán</th><th>ŷ = w·x + b</th><th>Xếp loại</th></tr>
+              </thead>
+              <tbody id="quickTbl"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══════════ THEORY PANEL ══════════ -->
+      <div class="panel" id="panel-theory">
+        <div class="card">
+          <div class="card-hd">Mô Hình Toán Học</div>
+          <div class="math-box">
+            <div class="eq">Mô hình:  ŷ = w·x + b</div>
+            <div class="eq">Hàm mất mát (MSE):  L(w, b) = (1/n) · Σᵢ (ŷᵢ − yᵢ)²</div>
+          </div>
+          <div class="math-box">
+            <div class="eq">Gradient theo w:  ∂L/∂w = (2/n) · Σᵢ (ŷᵢ − yᵢ) · xᵢ</div>
+            <div class="eq">Gradient theo b:  ∂L/∂b = (2/n) · Σᵢ (ŷᵢ − yᵢ)</div>
+          </div>
+          <div class="math-box">
+            <div class="eq">Cập nhật:  w ← w − α · ∂L/∂w</div>
+            <div class="eq">           b ← b − α · ∂L/∂b</div>
+            <div style="color:var(--muted);font-size:12px;margin-top:8px">α = learning rate = 0.01 (mặc định)</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">Quy Trình Training</div>
+          <div style="counter-reset:step">
+            <div style="display:flex;gap:14px;margin-bottom:16px;align-items:flex-start">
+              <div style="min-width:28px;height:28px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.4);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);flex-shrink:0">01</div>
+              <div><strong style="font-size:14px">Khởi tạo</strong><br><span style="font-size:13px;color:var(--muted)">w = 0, b = 0. Đọc dataset từ TRAIN2.xlsx (cột midterm → X, cột final → Y).</span></div>
+            </div>
+            <div style="display:flex;gap:14px;margin-bottom:16px;align-items:flex-start">
+              <div style="min-width:28px;height:28px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.4);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);flex-shrink:0">02</div>
+              <div><strong style="font-size:14px">Forward Pass</strong><br><span style="font-size:13px;color:var(--muted)">Tính ŷᵢ = w·xᵢ + b cho tất cả điểm dữ liệu. Tính Loss = MSE.</span></div>
+            </div>
+            <div style="display:flex;gap:14px;margin-bottom:16px;align-items:flex-start">
+              <div style="min-width:28px;height:28px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.4);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);flex-shrink:0">03</div>
+              <div><strong style="font-size:14px">Backward Pass</strong><br><span style="font-size:13px;color:var(--muted)">Tính gradient ∂L/∂w và ∂L/∂b bằng đạo hàm hàm mất mát.</span></div>
+            </div>
+            <div style="display:flex;gap:14px;margin-bottom:16px;align-items:flex-start">
+              <div style="min-width:28px;height:28px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.4);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);flex-shrink:0">04</div>
+              <div><strong style="font-size:14px">Update Parameters</strong><br><span style="font-size:13px;color:var(--muted)">Cập nhật w và b theo chiều ngược gradient với learning rate α.</span></div>
+            </div>
+            <div style="display:flex;gap:14px;align-items:flex-start">
+              <div style="min-width:28px;height:28px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.4);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--accent);flex-shrink:0">05</div>
+              <div><strong style="font-size:14px">Lặp lại</strong><br><span style="font-size:13px;color:var(--muted)">Lặp bước 02–04 cho đến khi đủ số epochs. In w, b cuối cùng ra màn hình.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══════════ DATASET PANEL ══════════ -->
+      <div class="panel" id="panel-dataset">
+        <div class="card">
+          <div class="card-hd">TRAIN2.xlsx — 23 mẫu dữ liệu</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>#</th><th>midterm (x)</th><th>final (y)</th><th>ŷ = w·x + b</th><th>Sai số (y − ŷ)</th></tr>
+              </thead>
+              <tbody id="datasetTbl"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+const API = "http://localhost:5050/api";
+
+let model = null; // { w, b, history, dataset }
+let charts = {};
+let uploadedFile = null;
+
+// ── Nav ──
+const panelTitles = {
+  train:   "⚙️ Huấn Luyện Mô Hình",
+  result:  "📊 Kết Quả & Đồ Thị",
+  predict: "🎯 Dự Đoán",
+  theory:  "📐 Lý Thuyết",
+  dataset: "🗃️ Dataset",
+};
+
+function switchPanel(name) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach((n, i) => {
+    if (['train','result','predict','theory','dataset'][i] === name) n.classList.add('active');
+  });
+  document.getElementById('topbarTitle').textContent = panelTitles[name];
+  if (name === 'dataset') renderDatasetTable();
+}
+
+// ── File upload ──
+const dz = document.getElementById('dropZone');
+const fi = document.getElementById('fileInput');
+
+fi.onchange = e => {
+  uploadedFile = e.target.files[0];
+  document.getElementById('fileName').textContent = uploadedFile ? '✅ ' + uploadedFile.name : '';
+};
+
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag');
+  uploadedFile = e.dataTransfer.files[0];
+  document.getElementById('fileName').textContent = uploadedFile ? '✅ ' + uploadedFile.name : '';
+});
+
+// ── Train with upload ──
+async function trainModel() {
+  const lr     = parseFloat(document.getElementById('lrInput').value) || 0.01;
+  const epochs = parseInt(document.getElementById('epochsInput').value) || 1000;
+
+  if (!uploadedFile) { alert('Vui lòng chọn file TRAIN2.xlsx trước!'); return; }
+
+  setTraining(true);
+  const fd = new FormData();
+  fd.append('file', uploadedFile);
+  fd.append('learning_rate', lr);
+  fd.append('epochs', epochs);
+
+  try {
+    const res  = await fetch(`${API}/train`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    handleTrainResult(data);
+  } catch (e) {
+    logLine(`<span class="t-orange">❌ Lỗi: ${e.message}</span>`);
+  }
+  setTraining(false);
+}
+
+// ── Train default ──
+async function useDefault() {
+  const lr     = parseFloat(document.getElementById('lrInput').value) || 0.01;
+  const epochs = parseInt(document.getElementById('epochsInput').value) || 1000;
+
+  setTraining(true);
+  try {
+    const res  = await fetch(`${API}/train-default`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ learning_rate: lr, epochs })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    document.getElementById('fileName').textContent = '✅ TRAIN2.xlsx (default)';
+    handleTrainResult(data);
+  } catch (e) {
+    logLine(`<span class="t-orange">❌ Lỗi: ${e.message}</span>`);
+    setTraining(false);
+  }
+}
+
+function handleTrainResult(data) {
+  model = data;
+  animateLog(data);
+  updateResultPanel(data);
+  renderQuickTable();
+  document.getElementById('statusDot').className = 'dot green';
+  document.getElementById('statusText').textContent = 'Đã huấn luyện xong';
+  setTraining(false);
+}
+
+function setTraining(on) {
+  document.getElementById('trainBtn').disabled = on;
+  document.getElementById('trainSpinner').className = 'spinner' + (on ? ' show' : '');
+  if (on) {
+    document.getElementById('logCard').style.display = 'block';
+    document.getElementById('terminal').innerHTML = '';
+    document.getElementById('progressFill').style.width = '0%';
+    document.getElementById('progressPct').textContent = '0%';
+    document.getElementById('statusDot').className = 'dot orange';
+    document.getElementById('statusText').textContent = 'Đang huấn luyện…';
+  }
+}
+
+// ── Animate log ──
+function animateLog(data) {
+  const { history, w, b, lr, epochs, n, final_loss } = data;
+  const term = document.getElementById('terminal');
+  term.innerHTML = '';
+
+  logLine(`<span class="t-dim">══════════════════════════════════</span>`);
+  logLine(`<span class="t-blue">  n=${n}  |  lr=${lr}  |  epochs=${epochs}</span>`);
+  logLine(`<span class="t-dim">──────────────────────────────────</span>`);
+
+  let idx = 0;
+  const total = history.length;
+
+  const step = () => {
+    if (idx >= total) {
+      logLine(`<span class="t-dim">──────────────────────────────────</span>`);
+      logLine(`<span class="t-green">✅  TRAINING COMPLETE</span>`);
+      logLine(`<span class="t-white">  w (weight) = <span class="t-green">${w.toFixed(6)}</span></span>`);
+      logLine(`<span class="t-white">  b (bias)   = <span class="t-blue">${b.toFixed(6)}</span></span>`);
+      logLine(`<span class="t-white">  final loss  = <span class="t-orange">${final_loss}</span></span>`);
+      logLine(`<span class="t-dim">══════════════════════════════════</span>`);
+      document.getElementById('progressFill').style.width = '100%';
+      document.getElementById('progressPct').textContent = '100%';
+      return;
+    }
+    const h = history[idx];
+    logLine(`<span class="t-dim">epoch ${String(h.epoch).padStart(5)}  </span><span class="t-orange">loss=${h.loss.toFixed(6)}</span>  <span class="t-green">w=${h.w.toFixed(5)}</span>  <span class="t-blue">b=${h.b.toFixed(5)}</span>`);
+    const pct = Math.round(((idx + 1) / total) * 100);
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressPct').textContent = pct + '%';
+    idx++;
+    setTimeout(step, 30);
+  };
+  step();
+}
+
+function logLine(html) {
+  const t = document.getElementById('terminal');
+  t.innerHTML += `<div>${html}</div>`;
+  t.scrollTop = t.scrollHeight;
+}
+
+// ── Result panel ──
+function updateResultPanel(data) {
+  document.getElementById('rW').textContent    = data.w.toFixed(6);
+  document.getElementById('rB').textContent    = data.b.toFixed(6);
+  document.getElementById('rLoss').textContent = data.final_loss;
+  document.getElementById('rEpochs').textContent = data.epochs;
+  document.getElementById('rN').textContent    = data.n;
+  document.getElementById('rLR').textContent   = data.lr;
+
+  const b0s = data.b >= 0
+    ? `+ ${data.b.toFixed(4)}`
+    : `− ${Math.abs(data.b).toFixed(4)}`;
+
+  document.getElementById('finalEq').innerHTML = `
+    <div class="eq">ŷ = ${data.w.toFixed(4)} · x  ${b0s}</div>
+    <div style="color:var(--muted);font-size:12px;margin-top:4px">
+      Với x = điểm giữa kỳ (0–10), ŷ = điểm cuối kỳ dự đoán
+    </div>
+  `;
+
+  renderCharts(data);
+}
+
+// ── Charts ──
+const chartCfg = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { labels: { color: '#4b5675', font: { family: 'JetBrains Mono', size: 11 } } }
+  },
+  scales: {
+    x: { ticks: { color: '#4b5675', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#161b27' } },
+    y: { ticks: { color: '#4b5675', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#161b27' } }
+  }
+};
+
+function renderCharts(data) {
+  Object.values(charts).forEach(c => c.destroy());
+  charts = {};
+
+  const { w, b, history, dataset } = data;
+
+  // 1. Regression scatter
+  const lineX = [0, 10];
+  charts.reg = new Chart(document.getElementById('regressionChart'), {
+    type: 'scatter',
+    data: {
+      datasets: [
+        {
+          label: 'Dữ liệu thực (midterm, final)',
+          data: dataset.map(d => ({ x: d.x, y: d.y })),
+          backgroundColor: 'rgba(74,222,128,0.7)',
+          pointRadius: 7,
+        },
+        {
+          label: `ŷ = ${w.toFixed(4)}x ${b >= 0 ? '+' : '-'} ${Math.abs(b).toFixed(4)}`,
+          data: lineX.map(x => ({ x, y: w * x + b })),
+          type: 'line',
+          borderColor: '#fb923c',
+          borderWidth: 2.5,
+          pointRadius: 0,
+          fill: false,
+        }
+      ]
+    },
+    options: {
+      ...chartCfg,
+      scales: {
+        ...chartCfg.scales,
+        x: { ...chartCfg.scales.x, title: { display: true, text: 'Điểm Giữa Kỳ', color: '#38bdf8' }, min: 0, max: 11 },
+        y: { ...chartCfg.scales.y, title: { display: true, text: 'Điểm Cuối Kỳ', color: '#4ade80' }, min: 0, max: 11 }
+      }
+    }
+  });
+
+  // 2. Loss curve
+  charts.loss = new Chart(document.getElementById('lossChart'), {
+    type: 'line',
+    data: {
+      labels: history.map(h => h.epoch),
+      datasets: [{
+        label: 'MSE Loss',
+        data: history.map(h => h.loss),
+        borderColor: '#fb923c',
+        backgroundColor: 'rgba(251,146,60,0.1)',
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.3,
+      }]
+    },
+    options: {
+      ...chartCfg,
+      scales: {
+        ...chartCfg.scales,
+        x: { ...chartCfg.scales.x, title: { display: true, text: 'Epoch', color: '#4b5675' } },
+        y: { ...chartCfg.scales.y, title: { display: true, text: 'Loss', color: '#4b5675' } }
+      }
+    }
+  });
+
+  // 3. w and b curves
+  charts.wb = new Chart(document.getElementById('wbChart'), {
+    type: 'line',
+    data: {
+      labels: history.map(h => h.epoch),
+      datasets: [
+        {
+          label: 'w',
+          data: history.map(h => h.w),
+          borderColor: '#4ade80',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+        },
+        {
+          label: 'b',
+          data: history.map(h => h.b),
+          borderColor: '#38bdf8',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+        }
+      ]
+    },
+    options: {
+      ...chartCfg,
+      scales: {
+        ...chartCfg.scales,
+        x: { ...chartCfg.scales.x, title: { display: true, text: 'Epoch', color: '#4b5675' } },
+        y: { ...chartCfg.scales.y, title: { display: true, text: 'Giá trị', color: '#4b5675' } }
+      }
+    }
+  });
+}
+
+// ── Predict ──
+function grade(s) {
+  if (s >= 9)   return { l: 'Xuất Sắc',    bg: '#10b98120', c: '#10b981' };
+  if (s >= 8)   return { l: 'Giỏi',         bg: '#3b82f620', c: '#3b82f6' };
+  if (s >= 7)   return { l: 'Khá',           bg: '#8b5cf620', c: '#8b5cf6' };
+  if (s >= 5)   return { l: 'Trung Bình',    bg: '#f59e0b20', c: '#f59e0b' };
+  if (s >= 4)   return { l: 'Yếu',           bg: '#f9731620', c: '#f97316' };
+  return              { l: 'Kém',            bg: '#ef444420', c: '#ef4444' };
+}
+
+function doPredictLocal() {
+  if (!model) { document.getElementById('noModel').style.display = 'block'; return; }
+  const x = parseFloat(document.getElementById('predInput').value);
+  if (isNaN(x) || x < 0 || x > 10) return;
+  const yhat = Math.min(10, Math.max(0, model.w * x + model.b));
+  showPredResult(yhat, x);
+}
+
+async function doPredictAPI() {
+  if (!model) { alert('Hãy train mô hình trước!'); return; }
+  const x = parseFloat(document.getElementById('predInput').value);
+  if (isNaN(x)) { alert('Nhập điểm giữa kỳ!'); return; }
+  const res  = await fetch(`${API}/predict`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ w: model.w, b: model.b, x })
+  });
+  const data = await res.json();
+  if (data.error) { alert(data.error); return; }
+  showPredResult(data.y_hat, x);
+}
+
+function showPredResult(yhat, x) {
+  const g = grade(yhat);
+  const box = document.getElementById('predictResult');
+  box.classList.add('show');
+  document.getElementById('prScore').textContent = yhat.toFixed(2);
+  document.getElementById('prGrade').textContent = g.l;
+  document.getElementById('prGrade').style.background = g.bg;
+  document.getElementById('prGrade').style.color = g.c;
+  document.getElementById('prFormula').textContent =
+    `ŷ = ${model.w.toFixed(4)} × ${x} + ${model.b.toFixed(4)} = ${yhat.toFixed(4)}`;
+}
+
+function renderQuickTable() {
+  if (!model) return;
+  const vals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 9.5, 10];
+  document.getElementById('quickTbl').innerHTML = vals.map(x => {
+    const y = Math.min(10, Math.max(0, model.w * x + model.b));
+    const g = grade(y);
+    return `<tr>
+      <td style="color:#38bdf8">${x.toFixed(1)}</td>
+      <td style="color:var(--accent);font-weight:700">${y.toFixed(3)}</td>
+      <td style="color:var(--muted)">${model.w.toFixed(4)}×${x}+${model.b.toFixed(4)}</td>
+      <td><span style="color:${g.c};background:${g.bg};padding:2px 10px;border-radius:6px;font-size:11px">${g.l}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Dataset table ──
+const rawData = [
+  {x:0.7,y:2.56},{x:0.97,y:2.78},{x:5.43,y:6.35},{x:4.99,y:5.99},
+  {x:7.09,y:7.67},{x:6.93,y:7.55},{x:8.03,y:8.43},{x:2.09,y:3.67},
+  {x:8.28,y:8.63},{x:9.3,y:9.44},{x:6.4,y:7.12},{x:7.67,y:8.14},
+  {x:6.52,y:7.22},{x:1.64,y:3.31},{x:4.02,y:5.22},{x:9.22,y:9.38},
+  {x:8.84,y:9.07},{x:1.37,y:3.1},{x:6.18,y:6.95},{x:5.94,y:6.75},
+  {x:9.82,y:9.86},{x:3.78,y:5.03},{x:1.53,y:3.23},
+];
+
+function renderDatasetTable() {
+  document.getElementById('datasetTbl').innerHTML = rawData.map((d, i) => {
+    const yhat = model ? (model.w * d.x + model.b) : null;
+    const res  = yhat !== null ? (d.y - yhat) : null;
+    return `<tr>
+      <td style="color:var(--muted)">${i + 1}</td>
+      <td style="color:#38bdf8">${d.x}</td>
+      <td style="color:#4ade80">${d.y}</td>
+      <td style="color:#a78bfa">${yhat !== null ? yhat.toFixed(4) : '—'}</td>
+      <td style="color:${res !== null ? (Math.abs(res) < 0.3 ? '#10b981' : '#fb923c') : 'var(--muted)'}">${res !== null ? res.toFixed(4) : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── API health check ──
+async function checkAPI() {
+  try {
+    await fetch(`${API}/default-dataset`);
+    document.getElementById('apiStatus').textContent = 'connected ✓';
+    document.getElementById('apiStatus').style.color = 'var(--accent)';
+  } catch {
+    document.getElementById('apiStatus').textContent = 'offline ✗';
+    document.getElementById('apiStatus').style.color = 'var(--red)';
+  }
+}
+
+checkAPI();
+</script>
+</body>
+</html>
